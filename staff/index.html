@@ -141,6 +141,11 @@ textarea{resize:vertical;min-height:56px}
 .link{background:none;border:0;color:var(--gold);font-weight:600;padding:6px 0;text-decoration:underline;text-underline-offset:3px}
 .hseg{margin-bottom:18px}
 .again{margin-top:10px;padding:9px 14px}
+.zones{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:10px}
+.zone{border:1px solid var(--line);background:var(--surface);color:var(--ink);padding:9px 14px;border-radius:10px;font-size:14px;font-weight:600}
+.zone[aria-checked="true"]{background:var(--olive);border-color:var(--olive);color:var(--olive-ink)}
+.zones.need .zone{border-color:var(--error)}
+.where{display:inline-block;margin-top:2px;font-size:13px;color:var(--muted)}
 
 /* order for: client / myself */
 .seg{display:flex;gap:4px;background:var(--tint);border-radius:12px;padding:4px}
@@ -243,6 +248,11 @@ html,body{overflow-x:hidden;max-width:100%}
       <input id="client" list="clientList" autocomplete="off" maxlength="80" placeholder="e.g. Mrs. Sharma">
       <datalist id="clientList"></datalist>
       <button type="button" class="link" id="clientPast">See this client’s past orders</button>
+    </div>
+    <div class="field">
+      <span class="lbl" id="zoneLbl">Deliver to</span>
+      <div class="zones" id="zones" role="radiogroup" aria-labelledby="zoneLbl"><span class="hint">Loading…</span></div>
+      <input id="spot" class="spot" autocomplete="off" maxlength="40" placeholder="Chair / room no. (optional), e.g. Chair 4">
     </div>
     <div class="chips" id="chips"></div>
     <div id="menu"><p class="msg">Loading menu…</p></div>
@@ -364,12 +374,28 @@ $('#notMe').onclick = () => {
   }).catch(e => toast(e.message, 'Cancelled'));
 };
 
+/* ---------- Deliver to: zone + chair/room ---------- */
+function renderZones(){
+  const box = $('#zones');
+  if (!S.zones.length) { box.innerHTML = '<span class="hint">No zones set. Ask HR to fill the Zones tab.</span>'; return; }
+  if (S.zone && S.zones.indexOf(S.zone) === -1) S.zone = '';
+  box.innerHTML = S.zones.map(z => '<button type="button" role="radio" class="zone" aria-checked="' + (z === S.zone) + '" data-zone="' + esc(z) + '">' + esc(z) + '</button>').join('');
+}
+$('#zones').addEventListener('click', e => {
+  const b = e.target.closest('[data-zone]');
+  if (!b) return;
+  S.zone = b.dataset.zone; store.set('knk_zone', S.zone);
+  $('#zones').classList.remove('need'); renderZones();
+});
+const whereText = o => o.zone ? o.zone + (o.spot ? ', ' + o.spot : '') : '';
+
 /* ---------- Init ---------- */
 window.addEventListener('load', () => {
   S.locked = store.get('knk_name_locked');
   $('#name').value = S.locked || store.get('knk_name');
   applyLock();
   setFor(store.get('knk_for') || 'client');
+  S.zone = store.get('knk_zone');
   greet(); setRange(0);
   api('getInitData').then(init)
     .catch(e => $('#menu').innerHTML = '<p class="msg">Menu could not load: ' + esc(e.message) + '</p>');
@@ -379,7 +405,8 @@ document.addEventListener('visibilitychange', () => { if (!document.hidden) load
 $('#name').addEventListener('input', greet);
 
 function init(data){
-  S.menu = data.menu; S.staff = data.staff; S.clients = data.clients || [];
+  S.menu = data.menu; S.staff = data.staff; S.clients = data.clients || []; S.zones = data.zones || [];
+  renderZones();
   $('#staffList').innerHTML = S.staff.map(n => '<option value="' + esc(n) + '">').join('');
   fillClients();
   renderChips(); renderMenu(); updateBar();
@@ -451,7 +478,7 @@ function renderLive(){
               : cancelled ? '<div class="live-msg">' + esc(stationOf(o)) + ' cancelled this order. Please check with them.</div>' : '';
     return '<div class="live' + (ready ? ' ready' : '') + (cancelled ? ' cancelled' : '') + (fresh ? ' enter' : '') + (changed ? ' now' : '') + '">' +
       '<div class="live-top"><span><span class="for">' + esc(forText(o)) + '</span>, ' + esc(stationOf(o)) + ', ' + esc(o.time) + '</span><span class="st st-' + esc(o.status) + '">' + esc(o.status) + '</span></div>' +
-      '<div class="live-items">' + esc(itemsText(o)) + '</div>' + track + msg + '</div>';
+      '<div class="live-items">' + esc(itemsText(o)) + (o.zone ? '<br><span class="where">To ' + esc(whereText(o)) + '</span>' : '') + '</div>' + track + msg + '</div>';
   }).join('');
 }
 
@@ -540,23 +567,29 @@ $('#placeBtn').onclick = () => {
   if (!name) { err.textContent = 'Confirm your name at the top first.'; err.classList.remove('hidden'); window.scrollTo({ top: 0, behavior: 'smooth' }); $('#name').focus(); return; }
   const forClient = S.forMode === 'client' ? $('#client').value.trim() : '';
   if (S.forMode === 'client' && !forClient) { err.textContent = 'Enter the client’s name, or choose Myself.'; err.classList.remove('hidden'); $('#client').focus(); return; }
+  if (S.zones && S.zones.length && !S.zone) {
+    err.textContent = 'Choose where to deliver (Deliver to).'; err.classList.remove('hidden');
+    $('#zones').classList.add('need'); $('#zones').scrollIntoView({ behavior: 'smooth', block: 'center' }); return;
+  }
+  const spot = $('#spot').value.trim();
   const items = Object.keys(S.cart).map(k => ({ item: k, qty: S.cart[k] }));
   const btn = $('#placeBtn'); btn.disabled = true; btn.textContent = 'Placing…';
-  api('placeOrder', { name: name, forClient: forClient, note: $('#note').value, items: items })
+  api('placeOrder', { name: name, forClient: forClient, zone: S.zone, spot: spot, note: $('#note').value, items: items })
     .then(res => {
       btn.textContent = 'Place order';
-      $('#doneSub').textContent = (forClient ? 'For ' + forClient + ', by ' + name : name) + ', ' + res.date + ' at ' + res.time;
+      $('#doneSub').textContent = (forClient ? 'For ' + forClient + ', by ' + name : name) + ', ' + res.date + ' at ' + res.time +
+        (res.zone ? '. Deliver to ' + res.zone + (res.spot ? ', ' + res.spot : '') : '');
       $('#doneList').innerHTML = res.orders.map(o => '<li><b>' + esc(stationOf(o)) + ':</b> ' + esc(itemsText(o)) + '</li>').join('');
       $('#done').classList.remove('hidden');
       replay($('#done .sheet-card'), 'x'); // restart the tick animation
       KNKSound.play('update');
       $('#doneBtn').focus();
       if (forClient && !(S.clients || []).some(c => c.toLowerCase() === forClient.toLowerCase())) { S.clients.unshift(forClient); fillClients(); }
-      S.cart = {}; $('#note').value = ''; $('#client').value = '';
+      S.cart = {}; $('#note').value = ''; $('#client').value = ''; $('#spot').value = '';
       renderMenu(); updateBar();
       res.orders.forEach(o => {
         S.seen[o.id] = 'Placed';
-        S.my.unshift({ id: o.id, t: res.t, time: res.time, items: o.items, station: o.station, forWho: forClient, status: 'Placed' });
+        S.my.unshift({ id: o.id, t: res.t, time: res.time, items: o.items, station: o.station, forWho: forClient, zone: res.zone, spot: res.spot, status: 'Placed' });
       });
       renderLive(); loadMine(true);
     })
@@ -620,7 +653,7 @@ function renderHistory(list, clientMode){
     '</div></div>';
   const oHtml = list.map((o, n) =>
     '<div class="order"><div class="otop"><span class="oname">' + esc(clientMode ? o.date : (o.forWho ? 'For ' + o.forWho : 'For myself')) + '</span><span class="st st-' + esc(o.status) + '">' + esc(o.status) + '</span></div>' +
-    '<div class="owhen">' + esc(o.date) + ', ' + esc(o.time) + ', ' + esc(stationOf(o)) + '</div>' +
+    '<div class="owhen">' + esc(o.date) + ', ' + esc(o.time) + ', ' + esc(stationOf(o)) + (o.zone ? ', to ' + esc(whereText(o)) : '') + '</div>' +
     '<div class="olist">' + esc(itemsText(o)) + '</div>' +
     (clientMode ? '<div class="onote">Ordered by ' + esc(o.name) + '</div>' : '') +
     (o.note ? '<div class="onote">Note: ' + esc(o.note) + '</div>' : '') +

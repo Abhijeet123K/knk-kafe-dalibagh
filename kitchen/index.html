@@ -76,6 +76,8 @@ main{max-width:1240px;margin:0 auto;padding:20px}
 .c-age{font-size:14px;color:var(--muted);white-space:nowrap}
 .card.late .c-age{color:var(--error);font-weight:700}
 .c-time{font-size:13px;color:var(--muted)}
+.c-where{display:flex;align-items:center;gap:8px;margin-top:10px;background:var(--olive);color:var(--olive-ink);border-radius:10px;padding:8px 12px;font-weight:700;font-size:16px}
+.c-where small{font-weight:600;font-size:12px;opacity:.8;text-transform:uppercase;letter-spacing:.06em}
 .c-items{list-style:none;margin:10px 0;padding:0;font-size:17px}
 .c-items li{padding:3px 0;border-bottom:1px dashed var(--line)}
 .c-items li:last-child{border-bottom:0}
@@ -279,6 +281,7 @@ function card(o, fresh, enter, n){
     '" style="animation-delay:' + (enter ? Math.min(n, 6) * 45 : 0) + 'ms">' +
     '<div class="c-top"><span class="c-name">' + esc(o.forWho || o.name) + '</span><span class="c-age">' + age(o) + '</span></div>' +
     '<div class="c-time">' + (o.forWho ? 'Client, ordered by ' + esc(o.name) + ' at ' : 'Ordered at ') + esc(o.time) + (o.day !== todayKey() ? ', ' + esc(o.date) : '') + '</div>' +
+    (o.zone ? '<div class="c-where"><small>Deliver to</small><span>' + esc(o.zone) + (o.spot ? ', ' + esc(o.spot) : '') + '</span></div>' : '') +
     '<ul class="c-items">' + o.items.map(i => '<li><b>' + i.qty + '×</b>' + esc(i.item) + '</li>').join('') + '</ul>' +
     (o.note ? '<div class="c-note">' + esc(o.note) + '</div>' : '') +
     (o.status === 'Received' || o.status === 'Preparing' ? '<div class="c-status"><span class="st st-' + o.status + '">' + o.status + '</span></div>' : '') +
@@ -310,7 +313,7 @@ function render(fresh){
   const done = by(['Delivered', 'Cancelled']).sort((a, b) => b.t - a.t);
   $('#nDone').textContent = done.length;
   $('#colDone').innerHTML = done.map(o =>
-    '<div class="drow"><span>' + esc(o.time) + '</span><b>' + esc(o.forWho ? o.forWho + ' (by ' + o.name + ')' : o.name) + '</b>' +
+    '<div class="drow"><span>' + esc(o.time) + '</span><b>' + esc(o.forWho ? o.forWho + ' (by ' + o.name + ')' : o.name) + (o.zone ? ' → ' + o.zone + (o.spot ? ', ' + o.spot : '') : '') + '</b>' +
     '<span class="it">' + esc(o.items.map(i => i.item + ' × ' + i.qty).join(', ')) + '</span>' +
     '<span class="st st-' + esc(o.status) + '">' + esc(o.status) + '</span>' +
     '<span class="log">' + esc(o.log) + '</span></div>').join('');
